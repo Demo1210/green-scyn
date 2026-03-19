@@ -1,0 +1,67 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: greensync-postgres
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
+    container_name: greensync-backend
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port ${API_PORT:-8000}
+    env_file:
+      - .env
+    environment:
+      APP_ENV: ${APP_ENV}
+      APP_NAME: ${APP_NAME}
+      API_HOST: ${API_HOST}
+      API_PORT: ${API_PORT}
+      LOG_LEVEL: ${LOG_LEVEL}
+      DATABASE_URL: ${DATABASE_URL}
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY}
+      OPENWEATHER_BASE_URL: ${OPENWEATHER_BASE_URL}
+      PYTHONPATH: /app
+    ports:
+      - "${API_PORT:-8000}:${API_PORT:-8000}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.streamlit
+    container_name: greensync-frontend
+    restart: unless-stopped
+    command: streamlit run streamlit_app/app.py --server.address 0.0.0.0 --server.port ${STREAMLIT_PORT:-8501}
+    env_file:
+      - .env
+    environment:
+      STREAMLIT_API_BASE_URL: http://backend:${API_PORT:-8000}
+      STREAMLIT_PORT: ${STREAMLIT_PORT}
+      PYTHONPATH: /app
+    depends_on:
+      backend:
+        condition: service_started
+    ports:
+      - "${STREAMLIT_PORT:-8501}:${STREAMLIT_PORT:-8501}"
+
+volumes:
+  postgres_data:
